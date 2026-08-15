@@ -10,6 +10,7 @@
     "${fire_renderer_mixin}",
     "${item_renderer_alpha_mixin}",
     "InGameHudMixin",
+    "SidebarBlockingPlayerNameMixin",
     "ItemEntityRendererMixin",
     "${render_layer_accessor_mixin_1}",
     "${render_layer_accessor_mixin_2}",

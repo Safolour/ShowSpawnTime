@@ -10,7 +10,6 @@ import net.minecraft.text.Text;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.ModifyArg;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(InGameHud.class)
@@ -39,19 +38,5 @@ public abstract class InGameHudMixin {
             net.minecraft.scoreboard.number.NumberFormat numberFormat,
             ScoreboardEntry entry) {
         return ShowSpawnTimeClient.OVERLAY.enhanceSidebarLine(entry, decoratedName);
-    }
-
-    @ModifyArg(
-            method = "renderScoreboardSidebar(Lnet/minecraft/client/gui/DrawContext;Lnet/minecraft/scoreboard/ScoreboardObjective;)V",
-            at = @At(
-                    value = "INVOKE",
-                    target = "Lnet/minecraft/client/gui/DrawContext;drawText(Lnet/minecraft/client/font/TextRenderer;Lnet/minecraft/text/Text;IIIZ)V",
-                    ordinal = 1
-            ),
-            index = 1,
-            require = 1
-    )
-    private Text showspawntime$colorBlockingPlayerName(Text name) {
-        return ShowSpawnTimeClient.OVERLAY.colorBlockingPlayerName(name);
     }
 }

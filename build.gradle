@@ -97,6 +97,10 @@ tasks.register('generateCompatSource') {
         def patchVersion = versionParts.size() >= 3 && versionParts[0] == 1 && versionParts[1] == 21 ? versionParts[2] : 0
         def is1219OrNewer = patchVersion >= 9
         def is12111OrNewer = patchVersion >= 11
+        // DrawContext.drawText returned int only in 1.21.5; newer supported versions return void.
+        def sidebarDrawTextReturnType = patchVersion == 5 ? 'I' : 'V'
+        def mixinDirectory = new File(directory, 'mixin')
+        mixinDirectory.mkdirs()
         def importLine = is12111OrNewer ? 'import net.minecraft.client.render.RenderLayers;' : ''
         def expression = is12111OrNewer
                 ? 'RenderLayers.entityTranslucent(texture)'
@@ -208,9 +212,33 @@ public final class TranslucentRenderLayer {
     }
 }
 """
+        new File(mixinDirectory, 'SidebarBlockingPlayerNameMixin.java').text = """package com.seosean.showspawntime.mixin;
+
+import com.seosean.showspawntime.ShowSpawnTimeClient;
+import net.minecraft.client.gui.hud.InGameHud;
+import net.minecraft.text.Text;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.ModifyArg;
+
+@Mixin(InGameHud.class)
+public abstract class SidebarBlockingPlayerNameMixin {
+    @ModifyArg(
+            method = "renderScoreboardSidebar(Lnet/minecraft/client/gui/DrawContext;Lnet/minecraft/scoreboard/ScoreboardObjective;)V",
+            at = @At(
+                    value = "INVOKE",
+                    target = "Lnet/minecraft/client/gui/DrawContext;drawText(Lnet/minecraft/client/font/TextRenderer;Lnet/minecraft/text/Text;IIIZ)${sidebarDrawTextReturnType}",
+                    ordinal = 1
+            ),
+            index = 1,
+            require = 1
+    )
+    private Text showspawntime\$colorBlockingPlayerName(Text name) {
+        return ShowSpawnTimeClient.OVERLAY.colorBlockingPlayerName(name);
+    }
+}
+"""
         if (is1219OrNewer) {
-            def mixinDirectory = new File(directory, 'mixin')
-            mixinDirectory.mkdirs()
             if (is12111OrNewer) {
                 new File(mixinDirectory, 'RenderLayerModernAccessor.java').text = """package com.seosean.showspawntime.mixin;
 
