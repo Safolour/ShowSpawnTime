@@ -19,6 +19,8 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 public final class GameState {
+    private static final Pattern SCOREBOARD_ROUND_PATTERN = Pattern.compile(
+            "第(\\d+)回合|Round\\s+(\\d+)", Pattern.CASE_INSENSITIVE);
     private static final Integer[] DE_NORMAL_LEFT = {4,5,3,4,7,6,5,6,8,9,7,7,8,8,8,11,12,11,14,16,19,21,18,22,23,26,25,27,30,33};
     private static final Integer[] DE_HARD_LEFT = {4,6,4,5,8,10,6,7,10,9,8,8,10,13,8,12,14,13,19,19,21,22,22,24,23,29,25,29,31,33};
     private static final Integer[] DE_RIP_LEFT = {5,7,5,6,10,12,8,9,12,9,10,10,12,16,11,15,17,15,25,22,24,23,26,26,27,33,31,34,36,36};
@@ -61,6 +63,7 @@ public final class GameState {
         if (clientTicks % 5 == 0) {
             scoreboard.update(client);
             ShowSpawnTimeClient.LANG.detect(scoreboard);
+            updateScoreboardRoundState(client);
         }
         resolvePendingRound(client);
         if (clientTicks % 20 == 0 || map == ZombiesMap.NULL) {
@@ -104,15 +107,20 @@ public final class GameState {
 
         boolean finished = ShowSpawnTimeClient.LANG.contains(message, "zombies.game.youwin")
                 || ShowSpawnTimeClient.LANG.contains(message, "zombies.game.gameover");
-        if (!ShowSpawnTimeClient.LANG.isRoundTitle(message) && !finished) {
+        boolean roundTitle = ShowSpawnTimeClient.LANG.isRoundTitle(message);
+        if (!roundTitle && !finished) {
             return;
         }
-
-        recordPreviousRound();
 
         MinecraftClient client = MinecraftClient.getInstance();
         scoreboard.update(client);
         ShowSpawnTimeClient.LANG.detect(scoreboard);
+        ZombiesMap detectedMap = ZombiesMap.detect(client, scoreboard);
+        if (!finished && detectedMap.usesScoreboardRounds()) {
+            return;
+        }
+
+        recordPreviousRound();
 
         if (finished) {
             pendingRound = null;
@@ -138,6 +146,76 @@ public final class GameState {
         resolvePendingRound(client);
     }
 
+    private void updateScoreboardRoundState(MinecraftClient client) {
+        ZombiesMap detectedMap = ZombiesMap.detect(client, scoreboard);
+        if (!scoreboard.isInZombiesGame()) {
+            if (map.usesScoreboardRounds()) {
+                recordPreviousRound();
+                clearRoundState();
+            }
+            return;
+        }
+        if (!detectedMap.usesScoreboardRounds()) {
+            if (detectedMap != ZombiesMap.NULL && map.usesScoreboardRounds()) {
+                recordPreviousRound();
+                clearRoundState();
+            }
+            return;
+        }
+
+        int detectedRound = scoreboardRound();
+        if (detectedRound <= 0 || gameStarted && map == detectedMap && currentRound == detectedRound) {
+            return;
+        }
+        if (gameStarted) {
+            recordPreviousRound();
+        }
+        pendingRound = null;
+        startRound(detectedMap, detectedRound, System.nanoTime(), 0, false);
+    }
+
+    private int scoreboardRound() {
+        for (String line : scoreboard.lines()) {
+            Matcher matcher = SCOREBOARD_ROUND_PATTERN.matcher(line);
+            if (matcher.find()) {
+                String value = matcher.group(1) != null ? matcher.group(1) : matcher.group(2);
+                return Integer.parseInt(value);
+            }
+        }
+        return currentRound;
+    }
+
+    private void startRound(ZombiesMap newMap, int round, long startedNanos, int elapsedMilliseconds,
+                            boolean enableHypFeatures) {
+        map = newMap;
+        currentRound = round;
+        roundTimes = map.roundTimes(round);
+        gameStarted = true;
+        roundStartedNanos = startedNanos;
+        gameMilliseconds = elapsedMilliseconds;
+        previousGameMilliseconds = 0;
+        lightningUses = 0;
+        aaRoundTenGuardianSound = false;
+        ShowSpawnTimeClient.AUTO_SPLITS.onRoundStarted();
+        if (map.usesScoreboardRounds()) {
+            ShowSpawnTimeClient.AUTO_SPLITS.startInternalRoundTimer();
+        }
+        ShowSpawnTimeClient.POWERUPS.onRoundStarted(round, map, gameMilliseconds);
+        predictionTick = enableHypFeatures && ShowSpawnTimeClient.CONFIG.powerupPredict ? 40 : -1;
+    }
+
+    private void clearRoundState() {
+        pendingRound = null;
+        map = ZombiesMap.NULL;
+        currentRound = 0;
+        roundTimes = new int[0];
+        gameStarted = false;
+        roundStartedNanos = 0;
+        gameMilliseconds = 0;
+        previousGameMilliseconds = 0;
+        predictionTick = -1;
+    }
+
     private void resolvePendingRound(MinecraftClient client) {
         if (pendingRound == null) {
             return;
@@ -152,25 +230,15 @@ public final class GameState {
             return;
         }
         ZombiesMap detectedMap = ZombiesMap.detect(client, scoreboard);
-        if (detectedMap == ZombiesMap.NULL) {
+        if (detectedMap == ZombiesMap.NULL || detectedMap.usesScoreboardRounds()) {
             return;
         }
 
         int round = pendingRound.round();
         long receivedNanos = pendingRound.receivedNanos();
         pendingRound = null;
-        currentRound = round;
-        map = detectedMap;
-        roundTimes = map.roundTimes(round);
-        gameStarted = true;
-        previousGameMilliseconds = 0;
-        gameMilliseconds = (int) ((now - receivedNanos) / 1_000_000L);
-        roundStartedNanos = receivedNanos;
-        lightningUses = 0;
-        aaRoundTenGuardianSound = false;
-        ShowSpawnTimeClient.AUTO_SPLITS.onRoundStarted();
-        ShowSpawnTimeClient.POWERUPS.onRoundStarted(round, map, gameMilliseconds);
-        predictionTick = ShowSpawnTimeClient.CONFIG.powerupPredict ? 40 : -1;
+        startRound(detectedMap, round, receivedNanos,
+                (int) ((now - receivedNanos) / 1_000_000L), true);
     }
 
     public void onChat(Text text) {
@@ -210,21 +278,23 @@ public final class GameState {
 
     public void onSound(String identifier, float pitch) {
         String sound = identifier.toLowerCase();
-        boolean startSound = sound.endsWith("entity.wither.spawn") || sound.endsWith("mob.wither.spawn");
-        boolean guardianSound = sound.endsWith("entity.guardian.curse") || sound.endsWith("mob.guardian.curse");
-        if (startSound || guardianSound && !aaRoundTenGuardianSound) {
-            aaRoundTenGuardianSound = guardianSound;
-            lightningUses = 0;
-            gameStarted = true;
-            if (lightningDisplayTicks > 100) {
-                lightningDisplayTicks = 100;
-            }
-        } else if (sound.endsWith("entity.ender_dragon.death") || sound.endsWith("mob.enderdragon.end")) {
-            aaRoundTenGuardianSound = false;
-            lightningUses = 0;
-            gameStarted = false;
-            if (lightningDisplayTicks > 100) {
-                lightningDisplayTicks = 100;
+        if (!map.usesScoreboardRounds()) {
+            boolean startSound = sound.endsWith("entity.wither.spawn") || sound.endsWith("mob.wither.spawn");
+            boolean guardianSound = sound.endsWith("entity.guardian.curse") || sound.endsWith("mob.guardian.curse");
+            if (startSound || guardianSound && !aaRoundTenGuardianSound) {
+                aaRoundTenGuardianSound = guardianSound;
+                lightningUses = 0;
+                gameStarted = true;
+                if (lightningDisplayTicks > 100) {
+                    lightningDisplayTicks = 100;
+                }
+            } else if (sound.endsWith("entity.ender_dragon.death") || sound.endsWith("mob.enderdragon.end")) {
+                aaRoundTenGuardianSound = false;
+                lightningUses = 0;
+                gameStarted = false;
+                if (lightningDisplayTicks > 100) {
+                    lightningDisplayTicks = 100;
+                }
             }
         }
 
@@ -235,7 +305,7 @@ public final class GameState {
             lightningResetTicks = 100;
             lightningDisplayTicks = 160;
         }
-        if (isInZombies()) {
+        if (isInZombies() && !map.usesScoreboardRounds()) {
             ShowSpawnTimeClient.AUTO_SPLITS.onSound(identifier);
         }
         ShowSpawnTimeClient.DPS.onSound(identifier, pitch);
@@ -281,6 +351,22 @@ public final class GameState {
                 }
             }
         }
+        if (ShowSpawnTimeClient.CONFIG.everyWaveCountdown) {
+            boolean legacyFinalCountdown = ShowSpawnTimeClient.CONFIG.debbCountdown
+                    && (map == ZombiesMap.DEAD_END || map == ZombiesMap.BAD_BLOOD);
+            for (int time : roundTimes) {
+                if (legacyFinalCountdown && time == finalWave) {
+                    continue;
+                }
+                for (int seconds = 3; seconds >= 1; seconds--) {
+                    if (crossed((time - seconds) * 1_000)) {
+                        ShowSpawnTimeClient.playConfiguredSound(ShowSpawnTimeClient.CONFIG.countdownSound,
+                                (float) ShowSpawnTimeClient.CONFIG.countdownPitch);
+                        return;
+                    }
+                }
+            }
+        }
         if (ShowSpawnTimeClient.CONFIG.debbCountdown
                 && (map == ZombiesMap.DEAD_END || map == ZombiesMap.BAD_BLOOD)) {
             for (int seconds = 3; seconds >= 1; seconds--) {
@@ -308,6 +394,10 @@ public final class GameState {
             sendCopyable(SstI18n.text("message.showspawntime.cleanup_time",
                             Text.literal(value).formatted(Formatting.RED, Formatting.BOLD))
                             .formatted(Formatting.YELLOW), copyText.getString());
+        }
+
+        if (map.usesScoreboardRounds()) {
+            return;
         }
 
         String mode = map == ZombiesMap.ALIEN_ARCADIUM
@@ -462,6 +552,7 @@ public final class GameState {
     public int currentRound() { return currentRound; }
     public int[] roundTimes() { return roundTimes.clone(); }
     public int gameMilliseconds() { return gameMilliseconds; }
+    public boolean gameStarted() { return gameStarted; }
     public boolean isInZombies() { return scoreboard.isInZombiesGame(); }
     public boolean isZombiesTitle() { return scoreboard.isZombiesTitle(); }
     public int lightningUses() { return lightningUses; }

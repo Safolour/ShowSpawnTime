@@ -17,6 +17,6 @@ public abstract class PlayerEntityRenderStateMixin implements PlayerRenderStateA
 
     @Override
     public void showspawntime$setAlpha(float alpha) {
-        showspawntime$alpha = alpha;
+        showspawntime$alpha = Float.isNaN(alpha) ? 1.0F : Math.clamp(alpha, 0.0F, 1.0F);
     }
 }

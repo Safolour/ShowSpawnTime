@@ -4,20 +4,53 @@ import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.font.TextRenderer;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.network.AbstractClientPlayerEntity;
+import net.minecraft.component.DataComponentTypes;
+import net.minecraft.component.type.NbtComponent;
+import net.minecraft.entity.attribute.EntityAttributeInstance;
+import net.minecraft.entity.attribute.EntityAttributes;
+import net.minecraft.item.ItemStack;
+import net.minecraft.item.Items;
+import net.minecraft.item.consume.UseAction;
 import net.minecraft.scoreboard.ScoreboardEntry;
 import net.minecraft.text.MutableText;
 import net.minecraft.text.Style;
 import net.minecraft.text.Text;
 import net.minecraft.util.Formatting;
+import net.minecraft.util.Hand;
+import net.minecraft.util.Identifier;
 
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 public final class OverlayRenderer {
+    private static final Identifier KNIFE_BLOCKING_MODIFIER = Identifier.ofVanilla("weapon.melee.knife.slow");
+    private static final Identifier ULTIMATE_KNIFE_BLOCKING_MODIFIER = Identifier.ofVanilla("weapon.melee.ultimateknife.slow");
     private static final Map<Integer, List<Integer>> OLD_ONE_WAVES = new HashMap<>();
     private static final Map<Integer, List<Integer>> GIANT_WAVES = new HashMap<>();
+    private static final Map<Integer, Set<Integer>> PORTAL_GIANT_WAVES = Map.ofEntries(
+            Map.entry(25, Set.of(2,4,6)), Map.entry(30, Set.of(2,5,8)), Map.entry(35, Set.of(2,4,6)),
+            Map.entry(42, Set.of(3,6)), Map.entry(44, Set.of(2,4,6)), Map.entry(47, Set.of(2,4,6)),
+            Map.entry(50, Set.of(2,4,6)), Map.entry(52, Set.of(1,3,5)), Map.entry(54, Set.of(1,3,5)),
+            Map.entry(57, Set.of(1,3,5,7)), Map.entry(62, Set.of(6)), Map.entry(63, Set.of(1,3)),
+            Map.entry(64, Set.of(2,4,6)), Map.entry(67, Set.of(6)), Map.entry(68, Set.of(2,4,6)));
+    private static final Map<Integer, Set<Integer>> PORTAL_GHAST_WAVES = Map.ofEntries(
+            Map.entry(27, Set.of(2,4)), Map.entry(30, Set.of(3,6,9)), Map.entry(33, Set.of(2,6,10)),
+            Map.entry(36, Set.of(2,5,7,8)), Map.entry(39, Set.of(1,5,7,10,13)));
+    private static final Map<Integer, Set<Integer>> PORTAL_TERMINAL_WAVES = Map.ofEntries(
+            Map.entry(45, Set.of(7)), Map.entry(47, Set.of(3)), Map.entry(49, Set.of(12)),
+            Map.entry(50, Set.of(3,5)), Map.entry(52, Set.of(4,6)), Map.entry(54, Set.of(4,6)),
+            Map.entry(55, Set.of(3,5,7)), Map.entry(57, Set.of(4,6,8)), Map.entry(60, Set.of(6)),
+            Map.entry(61, Set.of(2,3,4,5,6)), Map.entry(64, Set.of(1,3,5)), Map.entry(65, Set.of(2,4,6)),
+            Map.entry(66, Set.of(2,4,6)), Map.entry(68, Set.of(1,3,5)), Map.entry(69, Set.of(6)));
+    private static final Map<Integer, Set<Integer>> PORTAL_NUCLEAR_WAVES = Map.ofEntries(
+            Map.entry(43, Set.of(7)), Map.entry(48, Set.of(4,6)), Map.entry(58, Set.of(2,4,6,8)),
+            Map.entry(62, Set.of(2,4)), Map.entry(67, Set.of(1,2,3,4,5)));
+    private static final Map<Integer, Set<Integer>> PORTAL_DHP_WAVES = Map.ofEntries(
+            Map.entry(60, Set.of(6)), Map.entry(63, Set.of(6)), Map.entry(66, Set.of(3,5,7)),
+            Map.entry(69, Set.of(2,4)));
     private static final Map<Integer, List<Integer>> BOTH_WAVES = new HashMap<>();
 
     static {
@@ -115,7 +148,10 @@ public final class OverlayRenderer {
                 .append(SstI18n.text("hud.showspawntime.seconds", String.format("%.1f", (deadline - System.nanoTime()) / 1_000_000_000.0))
                         .formatted(Formatting.LIGHT_PURPLE))
                 .append(Text.literal(") ").formatted(Formatting.WHITE));
-        MutableText nameText = styledSlice(base, 0, colonIndex);
+        boolean blockingWithKnife = isBlockingWithKnife(player);
+        MutableText nameText = blockingWithKnife
+                ? Text.literal(raw.substring(0, colonIndex)).formatted(Formatting.RED)
+                : styledSlice(base, 0, colonIndex);
         MutableText colonAndValue = styledSlice(base, colonIndex, raw.length());
         return switch (ShowSpawnTimeClient.CONFIG.fastRevivePosition) {
             case FRONT -> Text.empty().append(cooldownText).append(healthText).append(nameText).append(colonAndValue);
@@ -123,6 +159,31 @@ public final class OverlayRenderer {
             case BEHIND -> Text.empty().append(healthText).append(nameText).append(cooldownText).append(colonAndValue);
             case OFF -> Text.empty().append(healthText).append(nameText).append(colonAndValue);
         };
+    }
+
+    public Text colorBlockingPlayerName(Text line) {
+        if (!ShowSpawnTimeClient.STATE.isZombiesTitle()) {
+            return line;
+        }
+        MinecraftClient client = MinecraftClient.getInstance();
+        if (client.world == null) {
+            return line;
+        }
+        String raw = line.getString();
+        for (AbstractClientPlayerEntity player : client.world.getPlayers()) {
+            if (!isBlockingWithKnife(player)) {
+                continue;
+            }
+            String playerName = player.getName().getString();
+            int nameIndex = raw.indexOf(playerName);
+            if (nameIndex >= 0) {
+                return Text.empty()
+                        .append(styledSlice(line, 0, nameIndex))
+                        .append(Text.literal(playerName).formatted(Formatting.RED))
+                        .append(styledSlice(line, nameIndex + playerName.length(), raw.length()));
+            }
+        }
+        return line;
     }
 
     private void renderSpawnTimes(DrawContext context, MinecraftClient client) {
@@ -140,16 +201,25 @@ public final class OverlayRenderer {
         int y = ShowSpawnTimeClient.CONFIG.ySpawnTime < 0
                 ? screenHeight - renderer.fontHeight * 7
                 : (int) (ShowSpawnTimeClient.CONFIG.ySpawnTime * screenHeight);
-        int nextWave = nextWave(times, ShowSpawnTimeClient.STATE.gameMilliseconds());
-        int arrowY = y + renderer.fontHeight * (5 - times.length + nextWave);
-        context.drawTextWithShadow(renderer, "➤ ", x, arrowY, 0xFFCC00CC);
+        int gameMilliseconds = ShowSpawnTimeClient.STATE.gameMilliseconds();
+        int nextWave = nextWave(times, gameMilliseconds);
+        if (nextWave > 0) {
+            int arrowY = y + renderer.fontHeight * (5 - times.length + nextWave);
+            context.drawTextWithShadow(renderer, "➤ ", x, arrowY, 0xFFCC00CC);
+        }
         int textX = x + renderer.getWidth("➤ ");
         for (int index = 0; index < times.length; index++) {
             int wave = index + 1;
             int lineY = y + renderer.fontHeight * (5 - times.length + wave);
-            context.drawTextWithShadow(renderer, "W" + wave + " " + formatTime(times[index]),
+            List<PortalWaveType> portalTypes = ShowSpawnTimeClient.STATE.map() == ZombiesMap.PORTAL_LAB
+                    ? portalWaveTypes(round, wave) : List.of();
+            String label = waveLabel(wave, portalTypes);
+            int remainingMilliseconds = times[index] * 1_000 - gameMilliseconds;
+            String time = ShowSpawnTimeClient.CONFIG.spawnTimeCountdown
+                    ? countdownTime(remainingMilliseconds) : formatTime(times[index]);
+            context.drawTextWithShadow(renderer, label + time,
                     textX, lineY,
-                    0xFF000000 | waveColor(round, wave, nextWave));
+                    0xFF000000 | waveColor(round, wave, nextWave, remainingMilliseconds <= 0, portalTypes));
         }
     }
 
@@ -180,7 +250,7 @@ public final class OverlayRenderer {
     }
 
     private void renderDps(DrawContext context, MinecraftClient client) {
-        if (!ShowSpawnTimeClient.CONFIG.dpsCounter) {
+        if (!ShowSpawnTimeClient.CONFIG.dpsCounter || !ShowSpawnTimeClient.STATE.gameStarted()) {
             return;
         }
         TextRenderer renderer = client.textRenderer;
@@ -264,6 +334,57 @@ public final class OverlayRenderer {
         return result;
     }
 
+    private static boolean isBlockingWithKnife(AbstractClientPlayerEntity player) {
+        if (!ShowSpawnTimeClient.CONFIG.blockingPlayerHighlight || player == null) {
+            return false;
+        }
+        if (player.isUsingItem() && player.getActiveHand() == Hand.MAIN_HAND) {
+            ItemStack activeItem = player.getActiveItem();
+            if (activeItem.isOf(Items.IRON_SWORD) && activeItem.getUseAction() == UseAction.BLOCK) {
+                return true;
+            }
+        }
+        KnifeType knifeType = knifeType(player.getMainHandStack());
+        return knifeType != null && hasKnifeBlockingModifier(player, knifeType);
+    }
+
+    private static KnifeType knifeType(ItemStack item) {
+        NbtComponent customData = item.get(DataComponentTypes.CUSTOM_DATA);
+        if (customData == null) {
+            return null;
+        }
+        var nbt = customData.copyNbt();
+        String weapon = nbt.getString("weapon", "");
+        KnifeType knifeType = switch (weapon) {
+            case "knife" -> KnifeType.KNIFE;
+            case "ultimateknife" -> KnifeType.ULTIMATE_KNIFE;
+            default -> null;
+        };
+        if (knifeType == null) {
+            return null;
+        }
+        for (var tag : nbt.getListOrEmpty("tag")) {
+            if (weapon.equals(tag.asString().orElse(""))) {
+                return knifeType;
+            }
+        }
+        return null;
+    }
+
+    private static boolean hasKnifeBlockingModifier(AbstractClientPlayerEntity player, KnifeType knifeType) {
+        EntityAttributeInstance movementSpeed = player.getAttributeInstance(EntityAttributes.MOVEMENT_SPEED);
+        if (movementSpeed == null) {
+            return false;
+        }
+        return movementSpeed.hasModifier(knifeType == KnifeType.KNIFE
+                ? KNIFE_BLOCKING_MODIFIER : ULTIMATE_KNIFE_BLOCKING_MODIFIER);
+    }
+
+    private enum KnifeType {
+        KNIFE,
+        ULTIMATE_KNIFE
+    }
+
     private static AbstractClientPlayerEntity findPlayer(String owner, String displayedName) {
         MinecraftClient client = MinecraftClient.getInstance();
         if (client.world == null) return null;
@@ -278,10 +399,17 @@ public final class OverlayRenderer {
         return null;
     }
 
-    private int waveColor(int round, int wave, int nextWave) {
+    private int waveColor(int round, int wave, int nextWave, boolean passed, List<PortalWaveType> portalTypes) {
         boolean next = wave == nextWave;
-        boolean passed = wave < nextWave;
-        if (ShowSpawnTimeClient.CONFIG.colorAlert && ShowSpawnTimeClient.STATE.map() == ZombiesMap.ALIEN_ARCADIUM) {
+        ZombiesMap map = ShowSpawnTimeClient.STATE.map();
+        if (map == ZombiesMap.PORTAL_LAB) {
+            if (passed) return 0x5A5A5A;
+            if (!portalTypes.isEmpty()) {
+                PortalWaveType priority = portalTypes.get(portalTypes.size() - 1);
+                return next ? priority.brightColor : priority.dimColor;
+            }
+        }
+        if (ShowSpawnTimeClient.CONFIG.colorAlert && map == ZombiesMap.ALIEN_ARCADIUM) {
             if (BOTH_WAVES.getOrDefault(round, List.of()).contains(wave)) return next ? 0xFF0000 : passed ? 0x5A5A5A : 0x783300;
             if (GIANT_WAVES.getOrDefault(round, List.of()).contains(wave)) return next ? 0x0099FF : passed ? 0x5A5A5A : 0x663399;
             if (OLD_ONE_WAVES.getOrDefault(round, List.of()).contains(wave)) return next ? 0x00FF00 : passed ? 0x5A5A5A : 0x006666;
@@ -289,11 +417,57 @@ public final class OverlayRenderer {
         return next ? 0xFFFF00 : passed ? 0x5A5A5A : 0x808080;
     }
 
+    private static List<PortalWaveType> portalWaveTypes(int round, int wave) {
+        List<PortalWaveType> types = new ArrayList<>();
+        if (PORTAL_GIANT_WAVES.getOrDefault(round, Set.of()).contains(wave)) types.add(PortalWaveType.GIANT);
+        if (PORTAL_GHAST_WAVES.getOrDefault(round, Set.of()).contains(wave)) types.add(PortalWaveType.GHAST);
+        if (PORTAL_TERMINAL_WAVES.getOrDefault(round, Set.of()).contains(wave) || round == 59) types.add(PortalWaveType.TERMINAL);
+        if (PORTAL_NUCLEAR_WAVES.getOrDefault(round, Set.of()).contains(wave)) types.add(PortalWaveType.NUCLEAR);
+        if (PORTAL_DHP_WAVES.getOrDefault(round, Set.of()).contains(wave)) types.add(PortalWaveType.DHP);
+        return types;
+    }
+
+    private static String waveLabel(int wave, List<PortalWaveType> types) {
+        if (types.isEmpty()) {
+            return "W" + wave + " ";
+        }
+        List<String> labels = new ArrayList<>();
+        for (PortalWaveType type : types) {
+            labels.add(SstI18n.string(type.translationKey));
+        }
+        return "W" + wave + " " + String.join("+", labels) + " ";
+    }
+
+    private enum PortalWaveType {
+        GIANT("hud.showspawntime.giant", 0x5500FF, 0x007777),
+        GHAST("hud.showspawntime.ghast", 0xFFA500, 0x884400),
+        TERMINAL("hud.showspawntime.terminal", 0xFF0000, 0x880000),
+        NUCLEAR("hud.showspawntime.nuclear", 0x00FF00, 0x008800),
+        DHP("hud.showspawntime.dhp", 0xFF00FF, 0x880088);
+
+        private final String translationKey;
+        private final int brightColor;
+        private final int dimColor;
+
+        PortalWaveType(String translationKey, int brightColor, int dimColor) {
+            this.translationKey = translationKey;
+            this.brightColor = brightColor;
+            this.dimColor = dimColor;
+        }
+    }
+
     private static int nextWave(int[] times, int milliseconds) {
         for (int index = 0; index < times.length; index++) {
-            if (milliseconds <= times[index] * 1_000) return index + 1;
+            if (milliseconds < times[index] * 1_000) return index + 1;
         }
-        return times.length;
+        return 0;
+    }
+
+    private static String countdownTime(int remainingMilliseconds) {
+        if (remainingMilliseconds <= 0) {
+            return SstI18n.string("hud.showspawntime.spawned");
+        }
+        return SstI18n.string("hud.showspawntime.seconds", String.format("%.1f", remainingMilliseconds / 1_000.0));
     }
 
     private static String formatTime(int seconds) {

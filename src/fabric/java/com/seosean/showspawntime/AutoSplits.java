@@ -18,6 +18,14 @@ public final class AutoSplits {
         guardianTriggered = false;
     }
 
+    public void startInternalRoundTimer() {
+        if (!ShowSpawnTimeClient.CONFIG.autoSplitsEnabled
+                || ShowSpawnTimeClient.CONFIG.autoSplitsMode != SstConfig.AutoSplitsMode.INTERNAL) {
+            return;
+        }
+        startInternalTimer();
+    }
+
     public void onSound(String identifier) {
         if (!ShowSpawnTimeClient.CONFIG.autoSplitsEnabled) {
             return;
@@ -64,13 +72,17 @@ public final class AutoSplits {
 
     private void startOrSplit() {
         if (ShowSpawnTimeClient.CONFIG.autoSplitsMode == SstConfig.AutoSplitsMode.INTERNAL) {
-            running = true;
-            segmentStartedNanos = System.nanoTime();
+            startInternalTimer();
             return;
         }
         String host = ShowSpawnTimeClient.CONFIG.autoSplitsHost;
         int port = ShowSpawnTimeClient.CONFIG.autoSplitsPort;
         Thread.ofVirtual().name("ShowSpawnTime LiveSplit").start(() -> sendLiveSplit(host, port));
+    }
+
+    private void startInternalTimer() {
+        running = true;
+        segmentStartedNanos = System.nanoTime();
     }
 
     private static void sendLiveSplit(String host, int port) {

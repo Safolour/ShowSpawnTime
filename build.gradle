@@ -29,8 +29,15 @@ sourceSets {
             def versionParts = project.minecraft_version.tokenize('.').collect { it as int }
             def patchVersion = versionParts.size() >= 3 && versionParts[0] == 1 && versionParts[1] == 21 ? versionParts[2] : 0
             if (patchVersion >= 9) {
+                exclude 'com/seosean/showspawntime/mixin/EntityRenderDispatcherFireMixin.java'
                 exclude 'com/seosean/showspawntime/mixin/LivingEntityRendererMixin.java'
                 exclude 'com/seosean/showspawntime/mixin/PlayerEntityRendererMixin.java'
+            }
+            if (patchVersion >= 11) {
+                exclude 'com/seosean/showspawntime/PlayerAlphaRenderLayer.java'
+                exclude 'com/seosean/showspawntime/mixin/RenderLayerMultiPhaseAccessor.java'
+                exclude 'com/seosean/showspawntime/mixin/RenderLayerParametersAccessor.java'
+                exclude 'com/seosean/showspawntime/mixin/RenderPhaseTextureAccessor.java'
             }
         }
         resources {
@@ -43,6 +50,7 @@ sourceSets {
 }
 
 processResources {
+    filteringCharset = 'UTF-8'
     inputs.property 'version', project.version
     def minecraftConstraint = project.findProperty('minecraft_constraint') ?: "=${project.minecraft_version}"
     def versionParts = project.minecraft_version.tokenize('.').collect { it as int }
@@ -58,10 +66,22 @@ processResources {
                 'fabric_version': project.fabric_version
     }
     filesMatching('showspawntime.mixins.json') {
-        expand 'living_entity_renderer_mixin': modernRenderer
+        expand 'fire_command_renderer_mixin': modernRenderer
+                        ? 'FireCommandRendererAlphaModernMixin' : 'FireCommandRendererAlphaCompatMixin',
+                'fire_renderer_mixin': modernRenderer
+                        ? 'EntityRenderManagerFireModernMixin' : 'EntityRenderDispatcherFireMixin',
+                'item_renderer_alpha_mixin': modernRenderer
+                        ? 'ItemRendererAlphaModernMixin' : 'ItemRendererAlphaCompatMixin',
+                'living_entity_renderer_mixin': modernRenderer
                         ? 'LivingEntityRendererModernMixin' : 'LivingEntityRendererMixin',
                 'player_entity_renderer_mixin': modernRenderer
-                        ? 'PlayerEntityRendererModernMixin' : 'PlayerEntityRendererMixin'
+                        ? 'PlayerEntityRendererModernMixin' : 'PlayerEntityRendererMixin',
+                'render_layer_accessor_mixin_1': patchVersion >= 11
+                        ? 'RenderLayerModernAccessor' : 'RenderLayerMultiPhaseAccessor',
+                'render_layer_accessor_mixin_2': patchVersion >= 11
+                        ? 'RenderSetupModernAccessor' : 'RenderLayerParametersAccessor',
+                'render_layer_accessor_mixin_3': patchVersion >= 11
+                        ? 'RenderTextureSpecModernAccessor' : 'RenderPhaseTextureAccessor'
     }
 }
 
@@ -191,15 +211,275 @@ public final class TranslucentRenderLayer {
         if (is1219OrNewer) {
             def mixinDirectory = new File(directory, 'mixin')
             mixinDirectory.mkdirs()
+            if (is12111OrNewer) {
+                new File(mixinDirectory, 'RenderLayerModernAccessor.java').text = """package com.seosean.showspawntime.mixin;
+
+import net.minecraft.client.render.RenderLayer;
+import net.minecraft.client.render.RenderSetup;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.gen.Accessor;
+
+@Mixin(RenderLayer.class)
+public interface RenderLayerModernAccessor {
+    @Accessor("renderSetup")
+    RenderSetup showspawntime\$getRenderSetup();
+}
+"""
+                new File(mixinDirectory, 'RenderSetupModernAccessor.java').text = """package com.seosean.showspawntime.mixin;
+
+import net.minecraft.client.render.RenderSetup;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.gen.Accessor;
+
+import java.util.Map;
+
+@Mixin(RenderSetup.class)
+public interface RenderSetupModernAccessor {
+    @Accessor("textures")
+    Map<String, Object> showspawntime\$getTextures();
+}
+"""
+                new File(mixinDirectory, 'RenderTextureSpecModernAccessor.java').text = """package com.seosean.showspawntime.mixin;
+
+import net.minecraft.util.Identifier;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.gen.Accessor;
+
+@Mixin(targets = "net.minecraft.client.render.RenderSetup\$TextureSpec")
+public interface RenderTextureSpecModernAccessor {
+    @Accessor("location")
+    Identifier showspawntime\$getLocation();
+}
+"""
+            }
+            new File(directory, 'ModernPlayerAlphaRenderLayer.java').text = is12111OrNewer ? """package com.seosean.showspawntime;
+
+import com.seosean.showspawntime.mixin.RenderLayerModernAccessor;
+import com.seosean.showspawntime.mixin.RenderSetupModernAccessor;
+import com.seosean.showspawntime.mixin.RenderTextureSpecModernAccessor;
+import net.minecraft.client.render.RenderLayer;
+import net.minecraft.client.render.RenderLayers;
+import net.minecraft.util.Identifier;
+
+import java.util.IdentityHashMap;
+import java.util.Map;
+
+public final class ModernPlayerAlphaRenderLayer {
+    private static final Map<RenderLayer, RenderLayer> CACHE = new IdentityHashMap<>();
+
+    private ModernPlayerAlphaRenderLayer() {
+    }
+
+    public static RenderLayer translucent(RenderLayer layer) {
+        if (layer == null || layer.isTranslucent() || layer.isOutline()) {
+            return layer;
+        }
+        RenderLayer cached = CACHE.get(layer);
+        if (cached != null) {
+            return cached;
+        }
+        String name = layer.toString().toLowerCase();
+        RenderLayer translucent = layer;
+        if (!name.contains("glint")) {
+            Object setup = ((RenderLayerModernAccessor) (Object) layer).showspawntime\$getRenderSetup();
+            Identifier texture = ((RenderSetupModernAccessor) setup).showspawntime\$getTextures().values().stream()
+                    .map(value -> ((RenderTextureSpecModernAccessor) value).showspawntime\$getLocation())
+                    .findFirst().orElse(null);
+            if (texture != null) {
+                translucent = name.contains("armor")
+                        ? RenderLayers.armorTranslucent(texture)
+                        : RenderLayers.entityTranslucent(texture);
+            }
+        }
+        CACHE.put(layer, translucent);
+        return translucent;
+    }
+}
+""" : """package com.seosean.showspawntime;
+
+import net.minecraft.client.render.RenderLayer;
+
+public final class ModernPlayerAlphaRenderLayer {
+    private ModernPlayerAlphaRenderLayer() {
+    }
+
+    public static RenderLayer translucent(RenderLayer layer) {
+        return PlayerAlphaRenderLayer.translucent(layer);
+    }
+}
+"""
+            new File(directory, 'PlayerAlphaCommandQueues.java').text = """package com.seosean.showspawntime;
+
+import net.minecraft.client.render.RenderLayer;
+import net.minecraft.client.render.command.OrderedRenderCommandQueue;
+import net.minecraft.client.render.command.RenderCommandQueue;
+
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
+import java.lang.reflect.Proxy;
+
+public final class PlayerAlphaCommandQueues {
+    private PlayerAlphaCommandQueues() {
+    }
+
+    public static OrderedRenderCommandQueue wrap(OrderedRenderCommandQueue delegate, float alpha) {
+        float clampedAlpha = PlayerRenderAlpha.clamp(alpha);
+        return clampedAlpha >= 1.0F ? delegate
+                : (OrderedRenderCommandQueue) proxy(delegate, clampedAlpha, true);
+    }
+
+    private static Object proxy(Object delegate, float alpha, boolean ordered) {
+        Class<?> type = ordered ? OrderedRenderCommandQueue.class : RenderCommandQueue.class;
+        return Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[]{type},
+                (proxy, method, args) -> invoke(delegate, alpha, method, args));
+    }
+
+    private static Object invoke(Object delegate, float alpha, Method method, Object[] args) throws Throwable {
+        if (args != null) {
+            switch (method.getName()) {
+                case "getBatchingQueue" -> {
+                    Object result = call(delegate, method, args);
+                    return proxy(result, alpha, false);
+                }
+                case "submitModel" -> {
+                    if (args.length > 6 && args[3] instanceof RenderLayer && args[6] instanceof Integer color) {
+                        args[3] = ModernPlayerAlphaRenderLayer.translucent((RenderLayer) args[3]);
+                        args[6] = PlayerRenderAlpha.multiplyArgbAlpha(color, alpha);
+                    }
+                }
+                case "submitModelPart" -> {
+                    if (args.length > 8 && args[2] instanceof RenderLayer && args[8] instanceof Integer color) {
+                        args[2] = ModernPlayerAlphaRenderLayer.translucent((RenderLayer) args[2]);
+                        args[8] = PlayerRenderAlpha.multiplyArgbAlpha(color, alpha);
+                    }
+                }
+                case "submitItem" -> {
+                    args[5] = PlayerRenderAlpha.captureItemAlpha((int[]) args[5], alpha);
+                    args[7] = ModernPlayerAlphaRenderLayer.translucent((RenderLayer) args[7]);
+                }
+                case "submitCustom" -> {
+                    if (args.length == 3 && args[2] instanceof OrderedRenderCommandQueue.Custom custom) {
+                        args[1] = ModernPlayerAlphaRenderLayer.translucent((RenderLayer) args[1]);
+                        args[2] = (OrderedRenderCommandQueue.Custom) (entry, vertices) ->
+                                custom.render(entry, PlayerAlphaVertexConsumers.wrap(vertices, alpha));
+                    }
+                }
+            }
+        }
+        return call(delegate, method, args);
+    }
+
+    private static Object call(Object delegate, Method method, Object[] args) throws Throwable {
+        try {
+            return method.invoke(delegate, args);
+        } catch (InvocationTargetException exception) {
+            throw exception.getCause();
+        }
+    }
+}
+"""
+            new File(mixinDirectory, 'ItemRendererAlphaModernMixin.java').text = """package com.seosean.showspawntime.mixin;
+
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import com.seosean.showspawntime.PlayerAlphaVertexConsumers;
+import com.seosean.showspawntime.PlayerRenderAlpha;
+import net.minecraft.client.render.VertexConsumerProvider;
+import net.minecraft.client.render.command.ItemCommandRenderer;
+import net.minecraft.client.render.item.ItemRenderState;
+import net.minecraft.client.render.item.ItemRenderer;
+import net.minecraft.client.render.model.BakedQuad;
+import net.minecraft.client.util.math.MatrixStack;
+import net.minecraft.item.ItemDisplayContext;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.injection.At;
+
+import java.util.List;
+
+@Mixin(ItemCommandRenderer.class)
+public abstract class ItemRendererAlphaModernMixin {
+    @WrapOperation(method = "render", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/render/item/ItemRenderer;renderItem(Lnet/minecraft/item/ItemDisplayContext;Lnet/minecraft/client/util/math/MatrixStack;Lnet/minecraft/client/render/VertexConsumerProvider;II[ILjava/util/List;Lnet/minecraft/client/render/RenderLayer;Lnet/minecraft/client/render/item/ItemRenderState\$Glint;)V"))
+    private void showspawntime\$renderItem(ItemDisplayContext displayContext, MatrixStack matrices,
+                                           VertexConsumerProvider vertices, int light, int overlay,
+                                           int[] tints, List<BakedQuad> quads,
+                                           net.minecraft.client.render.RenderLayer layer,
+                                           ItemRenderState.Glint glint, Operation<Void> original) {
+        float alpha = PlayerRenderAlpha.itemAlpha(tints);
+        original.call(displayContext, matrices, PlayerAlphaVertexConsumers.wrap(vertices, alpha),
+                light, overlay, tints, quads, layer, glint);
+    }
+}
+"""
+            new File(mixinDirectory, 'EntityRenderManagerFireModernMixin.java').text = """package com.seosean.showspawntime.mixin;
+
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import com.seosean.showspawntime.PlayerRenderAlpha;
+import net.minecraft.client.render.command.OrderedRenderCommandQueue;
+import net.minecraft.client.render.entity.EntityRenderManager;
+import net.minecraft.client.render.entity.state.EntityRenderState;
+import net.minecraft.client.util.math.MatrixStack;
+import org.joml.Quaternionf;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.injection.At;
+
+@Mixin(EntityRenderManager.class)
+public abstract class EntityRenderManagerFireModernMixin {
+    @WrapOperation(method = "render", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/render/command/OrderedRenderCommandQueue;submitFire(Lnet/minecraft/client/util/math/MatrixStack;Lnet/minecraft/client/render/entity/state/EntityRenderState;Lorg/joml/Quaternionf;)V"))
+    private void showspawntime\$submitFire(OrderedRenderCommandQueue queue, MatrixStack matrices,
+                                           EntityRenderState state, Quaternionf rotation,
+                                           Operation<Void> original) {
+        float alpha = PlayerRenderAlpha.fromState(state);
+        if (alpha > 0.0F) {
+            PlayerRenderAlpha.captureFireAlpha(state, alpha);
+            original.call(queue, matrices, state, rotation);
+        }
+    }
+}
+"""
+            new File(mixinDirectory, 'FireCommandRendererAlphaModernMixin.java').text = """package com.seosean.showspawntime.mixin;
+
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.seosean.showspawntime.ModernPlayerAlphaRenderLayer;
+import com.seosean.showspawntime.PlayerAlphaVertexConsumers;
+import com.seosean.showspawntime.PlayerRenderAlpha;
+import net.minecraft.client.render.VertexConsumerProvider;
+import net.minecraft.client.render.command.FireCommandRenderer;
+import net.minecraft.client.render.entity.state.EntityRenderState;
+import net.minecraft.client.texture.AtlasManager;
+import net.minecraft.client.util.math.MatrixStack;
+import org.joml.Quaternionf;
+import org.spongepowered.asm.mixin.Mixin;
+
+@Mixin(FireCommandRenderer.class)
+public abstract class FireCommandRendererAlphaModernMixin {
+    @WrapMethod(method = "render(Lnet/minecraft/client/util/math/MatrixStack\$Entry;Lnet/minecraft/client/render/VertexConsumerProvider;Lnet/minecraft/client/render/entity/state/EntityRenderState;Lorg/joml/Quaternionf;Lnet/minecraft/client/texture/AtlasManager;)V")
+    private void showspawntime\$renderFire(MatrixStack.Entry entry, VertexConsumerProvider vertices,
+                                           EntityRenderState state, Quaternionf rotation,
+                                           AtlasManager atlases, Operation<Void> original) {
+        float alpha = PlayerRenderAlpha.fireAlpha(state);
+        original.call(entry, PlayerAlphaVertexConsumers.wrap(vertices, alpha,
+                ModernPlayerAlphaRenderLayer::translucent), state, rotation, atlases);
+    }
+}
+"""
             new File(mixinDirectory, 'LivingEntityRendererModernMixin.java').text = """package com.seosean.showspawntime.mixin;
 
-import com.seosean.showspawntime.PlayerRenderStateAlpha;
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import com.seosean.showspawntime.PlayerAlphaCommandQueues;
+import com.seosean.showspawntime.PlayerRenderAlpha;
 import com.seosean.showspawntime.TranslucentRenderLayer;
 import net.minecraft.client.render.RenderLayer;
+import net.minecraft.client.render.command.OrderedRenderCommandQueue;
 import net.minecraft.client.render.entity.LivingEntityRenderer;
+import net.minecraft.client.render.entity.feature.FeatureRenderer;
+import net.minecraft.client.render.entity.state.EntityRenderState;
 import net.minecraft.client.render.entity.state.LivingEntityRenderState;
-import net.minecraft.client.render.entity.state.PlayerEntityRenderState;
-import net.minecraft.util.math.ColorHelper;
+import net.minecraft.client.render.state.CameraRenderState;
+import net.minecraft.client.util.math.MatrixStack;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -207,16 +487,46 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(LivingEntityRenderer.class)
 public abstract class LivingEntityRendererModernMixin {
+    @WrapMethod(method = "render(Lnet/minecraft/client/render/entity/state/LivingEntityRenderState;Lnet/minecraft/client/util/math/MatrixStack;Lnet/minecraft/client/render/command/OrderedRenderCommandQueue;Lnet/minecraft/client/render/state/CameraRenderState;)V")
+    private void showspawntime\$withPlayerAlpha(LivingEntityRenderState state, MatrixStack matrices,
+                                                OrderedRenderCommandQueue queue, CameraRenderState camera,
+                                                Operation<Void> original) {
+        try (PlayerRenderAlpha.Scope ignored = PlayerRenderAlpha.push(PlayerRenderAlpha.fromState(state))) {
+            original.call(state, matrices, queue, camera);
+        }
+    }
+
+    @Inject(method = "shouldRenderFeatures(Lnet/minecraft/client/render/entity/state/LivingEntityRenderState;)Z",
+            at = @At("HEAD"), cancellable = true)
+    private void showspawntime\$hideFeatures(LivingEntityRenderState state,
+                                             CallbackInfoReturnable<Boolean> cir) {
+        if (PlayerRenderAlpha.fullyHidden(state)) {
+            cir.setReturnValue(false);
+        }
+    }
+
+    @WrapOperation(method = "render(Lnet/minecraft/client/render/entity/state/LivingEntityRenderState;Lnet/minecraft/client/util/math/MatrixStack;Lnet/minecraft/client/render/command/OrderedRenderCommandQueue;Lnet/minecraft/client/render/state/CameraRenderState;)V",
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/client/render/entity/feature/FeatureRenderer;render(Lnet/minecraft/client/util/math/MatrixStack;Lnet/minecraft/client/render/command/OrderedRenderCommandQueue;ILnet/minecraft/client/render/entity/state/EntityRenderState;FF)V"))
+    private void showspawntime\$renderFeature(FeatureRenderer<?, ?> feature, MatrixStack matrices,
+                                              OrderedRenderCommandQueue queue, int light,
+                                              EntityRenderState state, float limbAngle, float limbDistance,
+                                              Operation<Void> original) {
+        float alpha = PlayerRenderAlpha.fromState(state);
+        if (alpha > 0.0F) {
+            original.call(feature, matrices, PlayerAlphaCommandQueues.wrap(queue, alpha),
+                    light, state, limbAngle, limbDistance);
+        }
+    }
+
     @Inject(method = "getRenderLayer(Lnet/minecraft/client/render/entity/state/LivingEntityRenderState;ZZZ)Lnet/minecraft/client/render/RenderLayer;",
             at = @At("RETURN"), cancellable = true)
     private void showspawntime\$useTranslucentLayer(LivingEntityRenderState state, boolean showBody,
                                                      boolean translucent, boolean showOutline,
                                                      CallbackInfoReturnable<RenderLayer> cir) {
-        if (state instanceof PlayerEntityRenderState playerState) {
-            float alpha = ((PlayerRenderStateAlpha) playerState).showspawntime\$getAlpha();
-            if (alpha < 1.0F && cir.getReturnValue() != null) {
-                cir.setReturnValue(TranslucentRenderLayer.forTexture(((LivingEntityRenderer) (Object) this).getTexture(state)));
-            }
+        float alpha = PlayerRenderAlpha.fromState(state);
+        if (alpha < 1.0F && !showOutline && cir.getReturnValue() != null) {
+            cir.setReturnValue(TranslucentRenderLayer.forTexture(
+                    ((LivingEntityRenderer) (Object) this).getTexture(state)));
         }
     }
 
@@ -224,19 +534,16 @@ public abstract class LivingEntityRendererModernMixin {
             at = @At("RETURN"), cancellable = true)
     private void showspawntime\$applyAlpha(LivingEntityRenderState state,
                                             CallbackInfoReturnable<Integer> cir) {
-        if (state instanceof PlayerEntityRenderState playerState) {
-            float alpha = ((PlayerRenderStateAlpha) playerState).showspawntime\$getAlpha();
-            if (alpha < 1.0F) {
-                cir.setReturnValue(ColorHelper.withAlpha((int) (alpha * 255.0F), cir.getReturnValue()));
-            }
-        }
+        cir.setReturnValue(PlayerRenderAlpha.multiplyArgbAlpha(
+                cir.getReturnValue(), PlayerRenderAlpha.fromState(state)));
     }
 }
 """
             new File(mixinDirectory, 'PlayerEntityRendererModernMixin.java').text = """package com.seosean.showspawntime.mixin;
 
-import com.seosean.showspawntime.PlayerAlphaCompat;
 import com.seosean.showspawntime.PlayerRenderStateAlpha;
+import com.seosean.showspawntime.ShowSpawnTimeClient;
+import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.render.command.OrderedRenderCommandQueue;
 import net.minecraft.client.render.entity.PlayerEntityRenderer;
 import net.minecraft.client.render.entity.state.PlayerEntityRenderState;
@@ -255,36 +562,16 @@ public abstract class PlayerEntityRendererModernMixin {
             at = @At("TAIL"))
     private void showspawntime\$updateRenderState(PlayerLikeEntity player, PlayerEntityRenderState state,
                                                    float tickProgress, CallbackInfo ci) {
-        float alpha = PlayerAlphaCompat.alpha(player);
+        MinecraftClient client = MinecraftClient.getInstance();
+        float alpha = client.player == null ? 1.0F : ShowSpawnTimeClient.playerAlpha(
+                ShowSpawnTimeClient.CONFIG.playerInvisible, player == client.player, player.isSleeping(),
+                player.getMaxHealth(), client.player.distanceTo(player));
         ((PlayerRenderStateAlpha) state).showspawntime\$setAlpha(alpha);
         if (alpha <= 0.0F) {
             state.onFire = false;
             state.invisible = true;
             state.invisibleToPlayer = true;
         }
-    }
-}
-"""
-            new File(directory, 'PlayerAlphaCompat.java').text = """package com.seosean.showspawntime;
-
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.entity.PlayerLikeEntity;
-
-public final class PlayerAlphaCompat {
-    private PlayerAlphaCompat() {
-    }
-
-    public static float alpha(PlayerLikeEntity player) {
-        MinecraftClient client = MinecraftClient.getInstance();
-        if (!ShowSpawnTimeClient.CONFIG.playerInvisible || client.player == null || player == client.player
-                || player.isSleeping() || player.getMaxHealth() >= 100 || client.player.distanceTo(player) >= 7.71F) {
-            return 1.0F;
-        }
-        float distance = client.player.distanceTo(player);
-        if (distance < 1.4F) return 0.0F;
-        if (distance <= 4.0F) return 0.0533F * distance + 0.0258F;
-        if (distance <= 6.0F) return 0.15F * distance - 0.4126F;
-        return 0.3F * distance - 1.313F;
     }
 }
 """

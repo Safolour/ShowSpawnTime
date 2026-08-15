@@ -2,9 +2,11 @@ package com.seosean.showspawntime;
 
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.entity.Entity;
+import net.minecraft.entity.ItemEntity;
 import net.minecraft.entity.decoration.ArmorStandEntity;
 import net.minecraft.text.MutableText;
 import net.minecraft.text.Text;
+import net.minecraft.text.TranslatableTextContent;
 import net.minecraft.util.Formatting;
 
 import java.util.ArrayList;
@@ -12,8 +14,10 @@ import java.util.Arrays;
 import java.util.Comparator;
 import java.util.EnumSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 public final class PowerupManager {
@@ -46,6 +50,7 @@ public final class PowerupManager {
     private List<Integer> instaRounds = new ArrayList<>();
     private List<Integer> maxRounds = new ArrayList<>();
     private List<Integer> spreeRounds = new ArrayList<>();
+    private boolean fzbPerkDebugDisplay;
 
     public void reset() {
         active.clear();
@@ -82,10 +87,24 @@ public final class PowerupManager {
             for (Entity entity : client.world.getEntities()) {
                 if (entity instanceof ArmorStandEntity armorStand && armorStand.hasCustomName()) {
                     detectArmorStand(armorStand, state);
+                } else if (entity instanceof ItemEntity item && item.hasCustomName() && item.hasNoGravity()) {
+                    detectItem(item, state);
                 }
             }
         }
 
+    }
+
+    public void setFzbPerkDebugDisplay(boolean enabled) {
+        fzbPerkDebugDisplay = enabled;
+    }
+
+    public Text debugTranslationKeys(ItemEntity item) {
+        if (!fzbPerkDebugDisplay || item == null || !item.hasCustomName()) {
+            return null;
+        }
+        Set<String> keys = translationKeys(item.getCustomName());
+        return keys.isEmpty() ? null : Text.literal(String.join("\n", keys)).formatted(Formatting.YELLOW);
     }
 
     public void onRoundStarted(int round, ZombiesMap map, int gameMilliseconds) {
@@ -171,12 +190,63 @@ public final class PowerupManager {
             return;
         }
         PowerupType type = PowerupType.fromName(customName.getString());
-        if (type == PowerupType.NULL) {
+        registerPowerup(type, armorStand, customName, state);
+    }
+
+    private void detectItem(ItemEntity item, GameState state) {
+        Text customName = item.getCustomName();
+        if (customName == null) {
             return;
         }
-        active.put(armorStand.getUuid(), new ActivePowerup(type, armorStand, customName));
+        Set<String> keys = translationKeys(customName);
+        ActivePowerup existing = active.get(item.getUuid());
+        if (existing != null) {
+            existing.synchronizeWarningColor(keys);
+            return;
+        }
+        if (tombstones.containsKey(item.getUuid())) {
+            return;
+        }
+        PowerupType type = PowerupType.fromTranslationKeys(keys);
+        Text originalName = type.dropTranslationKey == null ? customName : Text.translatable(type.dropTranslationKey);
+        ActivePowerup powerup = registerPowerup(type, item, originalName, state);
+        if (powerup != null) {
+            powerup.synchronizeWarningColor(keys);
+        }
+    }
+
+    private ActivePowerup registerPowerup(PowerupType type, Entity entity, Text customName, GameState state) {
+        if (type == PowerupType.NULL) {
+            return null;
+        }
+        ActivePowerup powerup = new ActivePowerup(type, entity, customName);
+        active.put(entity.getUuid(), powerup);
         incoming.remove(type);
         learnFromEntityObservation(type, state.currentRound(), state.gameMilliseconds(), state.map());
+        return powerup;
+    }
+
+    private static Set<String> translationKeys(Text text) {
+        Set<String> keys = new LinkedHashSet<>();
+        collectTranslationKeys(text, keys);
+        return keys;
+    }
+
+    private static void collectTranslationKeys(Text text, Set<String> keys) {
+        if (text == null) {
+            return;
+        }
+        if (text.getContent() instanceof TranslatableTextContent translatable) {
+            keys.add(translatable.getKey());
+            for (Object argument : translatable.getArgs()) {
+                if (argument instanceof Text argumentText) {
+                    collectTranslationKeys(argumentText, keys);
+                }
+            }
+        }
+        for (Text sibling : text.getSiblings()) {
+            collectTranslationKeys(sibling, keys);
+        }
     }
 
     private void learnFromActivationChat(PowerupType type, int round, int gameMilliseconds, ZombiesMap map) {
@@ -360,19 +430,36 @@ public final class PowerupManager {
 
     public enum PowerupType {
         NULL(Formatting.WHITE, "powerup.showspawntime.unknown"),
-        INSTA_KILL(Formatting.RED, "powerup.showspawntime.insta_kill"),
-        MAX_AMMO(Formatting.BLUE, "powerup.showspawntime.max_ammo"),
-        DOUBLE_GOLD(Formatting.GOLD, "powerup.showspawntime.double_gold"),
-        CARPENTER(Formatting.DARK_BLUE, "powerup.showspawntime.carpenter"),
-        BONUS_GOLD(Formatting.YELLOW, "powerup.showspawntime.bonus_gold"),
-        SHOPPING_SPREE(Formatting.DARK_PURPLE, "powerup.showspawntime.shopping_spree");
+        INSTA_KILL(Formatting.RED, "powerup.showspawntime.insta_kill", "zb.powerup.instakill.0"),
+        MAX_AMMO(Formatting.BLUE, "powerup.showspawntime.max_ammo", "zb.powerup.maxammo.0"),
+        DOUBLE_GOLD(Formatting.GOLD, "powerup.showspawntime.double_gold", "zb.powerup.doublegold.0"),
+        TRIPLE_GOLD(Formatting.GOLD, "powerup.showspawntime.triple_gold", "zb.powerup.triplegold.0",
+                "zb.powerup.triplegold.1"),
+        QUADRUPLE_GOLD(Formatting.GOLD, "powerup.showspawntime.quadruple_gold", "zb.powerup.quadruplegold.0",
+                "zb.powerup.quadruplegold.1"),
+        CARPENTER(Formatting.DARK_BLUE, "powerup.showspawntime.carpenter", "zb.powerup.carpenter.0"),
+        BONUS_GOLD(Formatting.YELLOW, "powerup.showspawntime.bonus_gold", "zb.powerup.bonusgold.0"),
+        SHOPPING_SPREE(Formatting.DARK_PURPLE, "powerup.showspawntime.shopping_spree", "zb.powerup.shoppingspree.0"),
+        PURIFICATION(Formatting.AQUA, "powerup.showspawntime.purification", "zb.powerup.purification.0");
 
         public final Formatting color;
         private final String translationKey;
+        private final String dropTranslationKey;
+        private final String warningTranslationKey;
 
         PowerupType(Formatting color, String translationKey) {
+            this(color, translationKey, null, null);
+        }
+
+        PowerupType(Formatting color, String translationKey, String dropTranslationKey) {
+            this(color, translationKey, dropTranslationKey, null);
+        }
+
+        PowerupType(Formatting color, String translationKey, String dropTranslationKey, String warningTranslationKey) {
             this.color = color;
             this.translationKey = translationKey;
+            this.dropTranslationKey = dropTranslationKey;
+            this.warningTranslationKey = warningTranslationKey;
         }
 
         public MutableText text() {
@@ -386,6 +473,16 @@ public final class PowerupManager {
                 case SHOPPING_SPREE -> SstI18n.text("powerup.showspawntime.prediction.shopping_spree");
                 default -> text();
             };
+        }
+
+        private static PowerupType fromTranslationKeys(Set<String> keys) {
+            for (PowerupType type : values()) {
+                if (type.dropTranslationKey != null && (keys.contains(type.dropTranslationKey)
+                        || type.warningTranslationKey != null && keys.contains(type.warningTranslationKey))) {
+                    return type;
+                }
+            }
+            return NULL;
         }
 
         public static PowerupType fromName(String name) {
@@ -407,14 +504,23 @@ public final class PowerupManager {
 
     public final class ActivePowerup {
         private final PowerupType type;
-        private final ArmorStandEntity entity;
+        private final Entity entity;
         private final Text originalName;
         private int remainingTicks = 1_200;
+        private boolean warningSynchronized;
 
-        private ActivePowerup(PowerupType type, ArmorStandEntity entity, Text originalName) {
+        private ActivePowerup(PowerupType type, Entity entity, Text originalName) {
             this.type = type;
             this.entity = entity;
             this.originalName = originalName.copy();
+        }
+
+        private void synchronizeWarningColor(Set<String> keys) {
+            if (!warningSynchronized && type.warningTranslationKey != null
+                    && keys.contains(type.warningTranslationKey)) {
+                remainingTicks = 200;
+                warningSynchronized = true;
+            }
         }
 
         public PowerupType type() {

@@ -62,6 +62,8 @@ public final class SstCategoryConfigScreen extends Screen {
                 y = addRecord(y, "option.showspawntime.debb_record", false);
                 y = addToggle(y, "option.showspawntime.cleanup_time_tips", () -> ShowSpawnTimeClient.CONFIG.cleanUpTime,
                         value -> ShowSpawnTimeClient.CONFIG.cleanUpTime = value);
+                y = addToggle(y, "option.showspawntime.spawn_time_countdown", () -> ShowSpawnTimeClient.CONFIG.spawnTimeCountdown,
+                        value -> ShowSpawnTimeClient.CONFIG.spawnTimeCountdown = value);
             }
             case POWERUP -> {
                 y = addToggle(y, "option.showspawntime.powerup_alert", () -> ShowSpawnTimeClient.CONFIG.powerupAlert,
@@ -80,6 +82,10 @@ public final class SstCategoryConfigScreen extends Screen {
                         value -> ShowSpawnTimeClient.CONFIG.wave3LeftNotice = value);
                 y = addToggle(y, "option.showspawntime.player_health_notice", () -> ShowSpawnTimeClient.CONFIG.playerHealthNotice,
                         value -> ShowSpawnTimeClient.CONFIG.playerHealthNotice = value);
+                y = addToggle(y, "option.showspawntime.blocking_player_highlight", () -> ShowSpawnTimeClient.CONFIG.blockingPlayerHighlight,
+                        value -> ShowSpawnTimeClient.CONFIG.blockingPlayerHighlight = value);
+                y = addToggle(y, "option.showspawntime.every_wave_countdown", () -> ShowSpawnTimeClient.CONFIG.everyWaveCountdown,
+                        value -> ShowSpawnTimeClient.CONFIG.everyWaveCountdown = value);
                 y = addRevive(y);
                 y = addToggle(y, "option.showspawntime.individual_dps_counter", () -> ShowSpawnTimeClient.CONFIG.dpsCounter,
                         value -> ShowSpawnTimeClient.CONFIG.dpsCounter = value);

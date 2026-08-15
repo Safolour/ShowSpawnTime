@@ -24,9 +24,6 @@ public final class SstConfigScreen extends Screen {
         addDrawableChild(ButtonWidget.builder(SstI18n.text("screen.showspawntime.config.hud_positions"), button -> {
             if (client != null) client.setScreen(new SstHudEditorScreen(this));
         }).dimensions(x, y += 32, 200, 20).build());
-        addDrawableChild(ButtonWidget.builder(SstI18n.text("screen.showspawntime.config.autosplits"), button -> {
-            if (client != null) client.setScreen(new SstAutoSplitsScreen(this));
-        }).dimensions(x, y += 24, 200, 20).build());
         addDrawableChild(ButtonWidget.builder(SstI18n.text("gui.done"), button -> close())
                 .dimensions(x, height - 30, 200, 20).build());
     }

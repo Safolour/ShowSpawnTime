@@ -165,6 +165,11 @@ public final class ShowSpawnTimeClient implements ClientModInitializer {
                             .executes(context -> showLanguage())
                             .then(literal("zh_cn").executes(context -> setLanguage(SstI18n.ZH_CN)))
                             .then(literal("en_us").executes(context -> setLanguage(SstI18n.EN_US))))
+                    .then(literal("debug")
+                            .then(literal("fzb_perk")
+                                    .then(literal("display")
+                                            .then(literal("on").executes(context -> setFzbPerkDebugDisplay(true)))
+                                            .then(literal("off").executes(context -> setFzbPerkDebugDisplay(false))))))
                     .then(literal("checkupdate").executes(context -> {
                         checkUpdates(true);
                         return 1;
@@ -236,6 +241,12 @@ public final class ShowSpawnTimeClient implements ClientModInitializer {
         return 1;
     }
 
+    private static int setFzbPerkDebugDisplay(boolean enabled) {
+        POWERUPS.setFzbPerkDebugDisplay(enabled);
+        sendLocalMessage(toggleMessage("message.showspawntime.fzb_perk_display_toggled", enabled));
+        return 1;
+    }
+
     private static MutableText toggleMessage(String key, boolean enabled) {
         return SstI18n.text(key, SstI18n.text(enabled
                         ? "value.showspawntime.on" : "value.showspawntime.off")
@@ -299,27 +310,31 @@ public final class ShowSpawnTimeClient implements ClientModInitializer {
     }
 
     public static boolean shouldAlterPlayer(AbstractClientPlayerEntity player) {
-        MinecraftClient client = MinecraftClient.getInstance();
-        return CONFIG.playerInvisible && client.player != null && player != client.player && !player.isSleeping()
-                && player.getMaxHealth() < 100 && client.player.distanceTo(player) < 7.71F;
+        return playerAlpha(player) < 1.0F;
     }
 
     public static float playerAlpha(AbstractClientPlayerEntity player) {
         MinecraftClient client = MinecraftClient.getInstance();
-        if (!shouldAlterPlayer(player) || client.player == null) {
+        if (client.player == null) {
             return 1.0F;
         }
-        float distance = client.player.distanceTo(player);
+        return playerAlpha(CONFIG.playerInvisible, player == client.player, player.isSleeping(),
+                player.getMaxHealth(), client.player.distanceTo(player));
+    }
+
+    public static float playerAlpha(boolean enabled, boolean self, boolean sleeping,
+                                    float maxHealth, float distance) {
+        if (!enabled || self || sleeping || maxHealth >= 100.0F || distance >= 7.71F) {
+            return 1.0F;
+        }
         if (distance < 1.4F) return 0.0F;
         if (distance <= 4.0F) return 0.0533F * distance + 0.0258F;
         if (distance <= 6.0F) return 0.15F * distance - 0.4126F;
-        if (distance <= 7.71F) return 0.3F * distance - 1.313F;
-        return 1.0F;
+        return 0.3F * distance - 1.313F;
     }
 
     public static boolean shouldFullyHidePlayer(AbstractClientPlayerEntity player) {
-        MinecraftClient client = MinecraftClient.getInstance();
-        return shouldAlterPlayer(player) && client.player != null && client.player.distanceTo(player) < 1.4F;
+        return playerAlpha(player) <= 0.0F;
     }
 
     public static void checkUpdates(boolean reportLatest) {

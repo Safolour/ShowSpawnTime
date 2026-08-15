@@ -32,7 +32,10 @@ public final class SstHudEditorScreen extends HudEditorCompatScreen {
         context.drawCenteredTextWithShadow(textRenderer, title, width / 2, 12, 0xFFFFFFFF);
         context.drawCenteredTextWithShadow(textRenderer, SstI18n.text("screen.showspawntime.hud.instructions"),
                 width / 2, 26, 0xFFAAAAAA);
-        drawPart(context, HudPart.SPAWN, spawnX(), spawnY(), Text.literal("➤ W1 00:10"));
+        Text spawnPreview = ShowSpawnTimeClient.CONFIG.spawnTimeCountdown
+                ? Text.literal("➤ W1 ").append(SstI18n.text("hud.showspawntime.seconds", "10.0"))
+                : Text.literal("➤ W1 00:10");
+        drawPart(context, HudPart.SPAWN, spawnX(), spawnY(), spawnPreview);
         drawPart(context, HudPart.POWERUP, powerupX(), powerupY(),
                 SstI18n.text("hud.showspawntime.powerup.active", SstI18n.text("powerup.showspawntime.insta_kill"), "00:60"));
         drawPart(context, HudPart.DPS, dpsX(), dpsY(), SstI18n.text("hud.showspawntime.dps", 0));

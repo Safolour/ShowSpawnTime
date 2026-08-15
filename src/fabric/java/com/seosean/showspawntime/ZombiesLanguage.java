@@ -72,7 +72,7 @@ public final class ZombiesLanguage {
 
         for (Map.Entry<String, Map<String, String>> entry : valuesByLanguage.entrySet()) {
             String value = entry.getValue().get("zombies.game.zombiesleft");
-            if (value != null && leftText.equalsIgnoreCase(value)) {
+            if (value != null && containsIgnoreCase(leftText, value)) {
                 detectedLanguage = entry.getKey();
                 return;
             }
@@ -85,11 +85,11 @@ public final class ZombiesLanguage {
             return false;
         }
         for (String value : ZOMBIES_LEFT) {
-            if (leftText.equalsIgnoreCase(value)) {
+            if (containsIgnoreCase(leftText, value)) {
                 return true;
             }
         }
-        return containsAnyValue(leftText, "zombies.game.zombiesleft", false);
+        return containsAnyValue(leftText, "zombies.game.zombiesleft", true);
     }
 
     public boolean isRoundTitle(String string) {
@@ -151,6 +151,10 @@ public final class ZombiesLanguage {
             }
         }
         return false;
+    }
+
+    private static boolean containsIgnoreCase(String string, String value) {
+        return string.toLowerCase(Locale.ROOT).contains(value.toLowerCase(Locale.ROOT));
     }
 
     private static String leftPrefix(String string) {

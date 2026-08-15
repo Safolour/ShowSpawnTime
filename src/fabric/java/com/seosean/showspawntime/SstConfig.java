@@ -39,6 +39,7 @@ public final class SstConfig {
     public String aaRoundsRecord = "ALL";
     public String debbRoundsRecord = "ALL";
     public boolean cleanUpTime = true;
+    public boolean spawnTimeCountdown = false;
     public boolean powerupAlert = true;
     public boolean powerupPredict = true;
     public boolean powerupCountdown = true;
@@ -47,6 +48,8 @@ public final class SstConfig {
     public boolean wave3LeftNotice = true;
     public boolean playerHealthNotice = true;
     public boolean dpsCounter = true;
+    public boolean blockingPlayerHighlight = true;
+    public boolean everyWaveCountdown = false;
     public boolean debbCountdown = false;
     public String countdownSound = "note.pling";
     public double countdownPitch = 1.5;
@@ -90,6 +93,7 @@ public final class SstConfig {
         aaRoundsRecord = properties.getProperty("AA Rounds Record Timing", aaRoundsRecord);
         debbRoundsRecord = properties.getProperty("DE BB Rounds Record Timing", debbRoundsRecord);
         cleanUpTime = getBoolean(properties, "Clean Up Time Tips", cleanUpTime);
+        spawnTimeCountdown = getBoolean(properties, "Spawn Time Countdown", spawnTimeCountdown);
         powerupAlert = getBoolean(properties, "Powerup Alert", powerupAlert);
         powerupPredict = getBoolean(properties, "Powerup Predict", powerupPredict);
         powerupCountdown = getBoolean(properties, "Powerup Count Down", powerupCountdown);
@@ -98,6 +102,8 @@ public final class SstConfig {
         wave3LeftNotice = getBoolean(properties, "Wave 3rd Left Notice", wave3LeftNotice);
         playerHealthNotice = getBoolean(properties, "Player Health Notice", playerHealthNotice);
         dpsCounter = getBoolean(properties, "Individual DPS Counter", dpsCounter);
+        blockingPlayerHighlight = getBoolean(properties, "Blocking Player Highlight", blockingPlayerHighlight);
+        everyWaveCountdown = getBoolean(properties, "Every Wave 3 Second Countdown", everyWaveCountdown);
         debbCountdown = getBoolean(properties, "Toggle DE BB W3 Count Down Sound", debbCountdown);
         countdownSound = properties.getProperty("Count Down Sound", countdownSound);
         countdownPitch = getDouble(properties, "Count Down Pitch", countdownPitch);
@@ -131,6 +137,7 @@ public final class SstConfig {
         properties.setProperty("AA Rounds Record Timing", aaRoundsRecord);
         properties.setProperty("DE BB Rounds Record Timing", debbRoundsRecord);
         properties.setProperty("Clean Up Time Tips", Boolean.toString(cleanUpTime));
+        properties.setProperty("Spawn Time Countdown", Boolean.toString(spawnTimeCountdown));
         properties.setProperty("Powerup Alert", Boolean.toString(powerupAlert));
         properties.setProperty("Powerup Predict", Boolean.toString(powerupPredict));
         properties.setProperty("Powerup Count Down", Boolean.toString(powerupCountdown));
@@ -139,6 +146,8 @@ public final class SstConfig {
         properties.setProperty("Wave 3rd Left Notice", Boolean.toString(wave3LeftNotice));
         properties.setProperty("Player Health Notice", Boolean.toString(playerHealthNotice));
         properties.setProperty("Individual DPS Counter", Boolean.toString(dpsCounter));
+        properties.setProperty("Blocking Player Highlight", Boolean.toString(blockingPlayerHighlight));
+        properties.setProperty("Every Wave 3 Second Countdown", Boolean.toString(everyWaveCountdown));
         properties.setProperty("Toggle DE BB W3 Count Down Sound", Boolean.toString(debbCountdown));
         properties.setProperty("Count Down Sound", countdownSound);
         properties.setProperty("Count Down Pitch", Double.toString(countdownPitch));
