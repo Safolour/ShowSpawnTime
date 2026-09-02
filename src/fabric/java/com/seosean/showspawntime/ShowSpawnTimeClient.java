@@ -72,7 +72,7 @@ public final class ShowSpawnTimeClient implements ClientModInitializer {
         togglePlayersKey = KeyBindingHelper.registerKeyBinding(
                 KeyBindingCompat.create("key.showspawntime.player_invisible", GLFW.GLFW_KEY_UNKNOWN));
         autoSplitsKey = KeyBindingHelper.registerKeyBinding(
-                KeyBindingCompat.create("key.showspawntime.toggle_autosplits", GLFW.GLFW_KEY_SEMICOLON));
+                KeyBindingCompat.create("key.showspawntime.toggle_autosplits", GLFW.GLFW_KEY_UNKNOWN));
         configKey = KeyBindingHelper.registerKeyBinding(
                 KeyBindingCompat.create("key.showspawntime.open_config", GLFW.GLFW_KEY_UNKNOWN));
         ClientTickEvents.END_CLIENT_TICK.register(this::onEndTick);

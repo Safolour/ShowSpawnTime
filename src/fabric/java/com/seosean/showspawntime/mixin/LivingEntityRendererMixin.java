@@ -1,6 +1,5 @@
 package com.seosean.showspawntime.mixin;
 
-import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
@@ -37,6 +36,16 @@ public abstract class LivingEntityRendererMixin {
                                             CallbackInfoReturnable<Boolean> cir) {
         if (PlayerRenderAlpha.fullyHidden(state)) {
             cir.setReturnValue(false);
+        }
+    }
+
+    @Inject(method = "getRenderLayer(Lnet/minecraft/client/render/entity/state/LivingEntityRenderState;ZZZ)Lnet/minecraft/client/render/RenderLayer;",
+            at = @At("RETURN"), cancellable = true)
+    private void showspawntime$hideFullyHiddenBody(LivingEntityRenderState state, boolean showBody,
+                                                   boolean translucent, boolean showOutline,
+                                                   CallbackInfoReturnable<RenderLayer> cir) {
+        if (PlayerRenderAlpha.fullyHidden(state) && !showOutline) {
+            cir.setReturnValue(null);
         }
     }
 

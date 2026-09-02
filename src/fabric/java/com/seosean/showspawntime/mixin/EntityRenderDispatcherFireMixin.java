@@ -2,6 +2,7 @@ package com.seosean.showspawntime.mixin;
 
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.seosean.showspawntime.PlayerAlphaRenderLayer;
 import com.seosean.showspawntime.PlayerAlphaVertexConsumers;
 import com.seosean.showspawntime.PlayerRenderAlpha;
 import net.minecraft.client.render.VertexConsumerProvider;
@@ -22,6 +23,6 @@ public abstract class EntityRenderDispatcherFireMixin {
             return;
         }
         original.call(matrices, PlayerAlphaVertexConsumers.wrap(vertexConsumers, alpha,
-                com.seosean.showspawntime.PlayerAlphaRenderLayer::translucent), state, rotation);
+                PlayerAlphaRenderLayer::fire), state, rotation);
     }
 }

@@ -18,12 +18,6 @@ public abstract class PlayerEntityRendererMixin {
     )
     private void showspawntime$updateRenderState(AbstractClientPlayerEntity player, PlayerEntityRenderState state,
                                                  float tickProgress, CallbackInfo ci) {
-        float alpha = ShowSpawnTimeClient.playerAlpha(player);
-        ((PlayerRenderStateAlpha) state).showspawntime$setAlpha(alpha);
-        if (alpha <= 0.0F) {
-            state.invisible = true;
-            state.invisibleToPlayer = true;
-            state.onFire = false;
-        }
+        ((PlayerRenderStateAlpha) state).showspawntime$setAlpha(ShowSpawnTimeClient.playerAlpha(player));
     }
 }

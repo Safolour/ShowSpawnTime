@@ -3,7 +3,7 @@ plugins {
     id 'maven-publish'
 }
 
-version = "2.1.1+${project.minecraft_version}"
+version = project.findProperty('mod_version') ?: "2.1.1+${project.minecraft_version}"
 group = project.maven_group
 
 base {
@@ -309,10 +309,7 @@ public final class ModernPlayerAlphaRenderLayer {
         String name = layer.toString().toLowerCase();
         RenderLayer translucent = layer;
         if (!name.contains("glint")) {
-            Object setup = ((RenderLayerModernAccessor) (Object) layer).showspawntime\$getRenderSetup();
-            Identifier texture = ((RenderSetupModernAccessor) setup).showspawntime\$getTextures().values().stream()
-                    .map(value -> ((RenderTextureSpecModernAccessor) value).showspawntime\$getLocation())
-                    .findFirst().orElse(null);
+            Identifier texture = textureId(layer);
             if (texture != null) {
                 translucent = name.contains("armor")
                         ? RenderLayers.armorTranslucent(texture)
@@ -321,6 +318,28 @@ public final class ModernPlayerAlphaRenderLayer {
         }
         CACHE.put(layer, translucent);
         return translucent;
+    }
+
+    public static RenderLayer fire(RenderLayer layer) {
+        if (layer == null || layer.isTranslucent()) {
+            return layer;
+        }
+        Identifier texture = textureId(layer);
+        if (texture == null) {
+            texture = Identifier.ofVanilla("textures/atlas/blocks.png");
+        }
+        return RenderLayers.entityTranslucent(texture);
+    }
+
+    private static Identifier textureId(RenderLayer layer) {
+        try {
+            Object setup = ((RenderLayerModernAccessor) (Object) layer).showspawntime\$getRenderSetup();
+            return ((RenderSetupModernAccessor) setup).showspawntime\$getTextures().values().stream()
+                    .map(value -> ((RenderTextureSpecModernAccessor) value).showspawntime\$getLocation())
+                    .findFirst().orElse(null);
+        } catch (RuntimeException ignored) {
+            return null;
+        }
     }
 }
 """ : """package com.seosean.showspawntime;
@@ -333,6 +352,10 @@ public final class ModernPlayerAlphaRenderLayer {
 
     public static RenderLayer translucent(RenderLayer layer) {
         return PlayerAlphaRenderLayer.translucent(layer);
+    }
+
+    public static RenderLayer fire(RenderLayer layer) {
+        return PlayerAlphaRenderLayer.fire(layer);
     }
 }
 """
@@ -487,8 +510,11 @@ public abstract class FireCommandRendererAlphaModernMixin {
                                            EntityRenderState state, Quaternionf rotation,
                                            AtlasManager atlases, Operation<Void> original) {
         float alpha = PlayerRenderAlpha.fireAlpha(state);
+        if (alpha <= 0.0F) {
+            return;
+        }
         original.call(entry, PlayerAlphaVertexConsumers.wrap(vertices, alpha,
-                ModernPlayerAlphaRenderLayer::translucent), state, rotation, atlases);
+                ModernPlayerAlphaRenderLayer::fire), state, rotation, atlases);
     }
 }
 """
@@ -552,7 +578,9 @@ public abstract class LivingEntityRendererModernMixin {
                                                      boolean translucent, boolean showOutline,
                                                      CallbackInfoReturnable<RenderLayer> cir) {
         float alpha = PlayerRenderAlpha.fromState(state);
-        if (alpha < 1.0F && !showOutline && cir.getReturnValue() != null) {
+        if (alpha <= 0.0F && !showOutline) {
+            cir.setReturnValue(null);
+        } else if (alpha < 1.0F && !showOutline && cir.getReturnValue() != null) {
             cir.setReturnValue(TranslucentRenderLayer.forTexture(
                     ((LivingEntityRenderer) (Object) this).getTexture(state)));
         }
@@ -572,17 +600,13 @@ public abstract class LivingEntityRendererModernMixin {
 import com.seosean.showspawntime.PlayerRenderStateAlpha;
 import com.seosean.showspawntime.ShowSpawnTimeClient;
 import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.render.command.OrderedRenderCommandQueue;
 import net.minecraft.client.render.entity.PlayerEntityRenderer;
 import net.minecraft.client.render.entity.state.PlayerEntityRenderState;
-import net.minecraft.client.render.state.CameraRenderState;
-import net.minecraft.client.util.math.MatrixStack;
 import net.minecraft.entity.PlayerLikeEntity;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(PlayerEntityRenderer.class)
 public abstract class PlayerEntityRendererModernMixin {
@@ -595,11 +619,6 @@ public abstract class PlayerEntityRendererModernMixin {
                 ShowSpawnTimeClient.CONFIG.playerInvisible, player == client.player, player.isSleeping(),
                 player.getMaxHealth(), client.player.distanceTo(player));
         ((PlayerRenderStateAlpha) state).showspawntime\$setAlpha(alpha);
-        if (alpha <= 0.0F) {
-            state.onFire = false;
-            state.invisible = true;
-            state.invisibleToPlayer = true;
-        }
     }
 }
 """
