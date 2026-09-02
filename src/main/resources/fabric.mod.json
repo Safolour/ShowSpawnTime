@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "id": "showspawntime",
+  "version": "${version}",
+  "name": "Show Spawn Time",
+  "description": "Hypixel Zombies spawn timer and QoL HUD for Fabric 26.1.2 and 26.2.",
+  "authors": [
+    "SeoSean"
+  ],
+  "contact": {
+    "sources": "https://github.com/Safolour/ShowSpawnTime"
+  },
+  "license": "MIT",
+  "environment": "client",
+  "entrypoints": {
+    "client": [
+      "com.seosean.showspawntime.ShowSpawnTimeClient"
+    ]
+  },
+  "mixins": [
+    "showspawntime.mixins.json"
+  ],
+  "depends": {
+    "fabricloader": ">=${loader_version}",
+    "fabric-api": ">=${fabric_version}",
+    "minecraft": "${minecraft_constraint}",
+    "java": ">=25"
+  }
+}

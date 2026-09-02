@@ -1,0 +1,25 @@
+{
+  "required": true,
+  "package": "com.seosean.showspawntime.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "client": [
+    "ArmorStandEntityRendererMixin",
+    "ChatHudMixin",
+    "ClientPlayNetworkHandlerMixin",
+    "FireCommandRendererAlphaModernMixin",
+    "EntityRenderManagerFireModernMixin",
+    "ItemRendererAlphaModernMixin",
+    "InGameHudMixin",
+    "SidebarBlockingPlayerNameMixin",
+    "ItemEntityRendererMixin",
+    "RenderLayerModernAccessor",
+    "RenderSetupModernAccessor",
+    "RenderTextureSpecModernAccessor",
+    "LivingEntityRendererModernMixin",
+    "PlayerEntityRendererModernMixin",
+    "PlayerEntityRenderStateMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

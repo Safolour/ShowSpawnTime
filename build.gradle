@@ -1,0 +1,103 @@
+plugins {
+    id 'net.fabricmc.fabric-loom' version '1.17.20'
+    id 'maven-publish'
+}
+
+def sstMinecraftVersions = [
+        '26.1.2': [
+                fabric    : '0.155.2+26.1.2',
+                constraint: '~26.1.2'
+        ],
+        '26.2'  : [
+                fabric    : '0.159.0+26.2',
+                constraint: '~26.2'
+        ]
+]
+
+def targetMinecraft = project.minecraft_version.toString()
+def versionPreset = sstMinecraftVersions[targetMinecraft]
+if (versionPreset == null) {
+    throw new GradleException("Unsupported minecraft_version '${targetMinecraft}'. Supported: ${sstMinecraftVersions.keySet()}")
+}
+
+def configuredFabric = project.findProperty('fabric_version')?.toString()
+def fabricVersion = (configuredFabric != null && configuredFabric.endsWith(targetMinecraft))
+        ? configuredFabric
+        : versionPreset.fabric
+def minecraftConstraint = project.findProperty('minecraft_constraint') ?: versionPreset.constraint
+
+version = "2.1.1+${targetMinecraft}"
+group = project.maven_group
+
+base {
+    archivesName = project.archives_base_name
+}
+
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    minecraft "com.mojang:minecraft:${targetMinecraft}"
+    implementation "net.fabricmc:fabric-loader:${project.loader_version}"
+    implementation "net.fabricmc.fabric-api:fabric-api:${fabricVersion}"
+    include(implementation("io.github.llamalad7:mixinextras-fabric:0.5.4"))
+}
+
+sourceSets {
+    main {
+        java {
+            srcDirs = ['src/main/java', "src/${targetMinecraft}/java"]
+        }
+    }
+}
+
+processResources {
+    filteringCharset = 'UTF-8'
+    inputs.property 'version', project.version
+    inputs.property 'minecraft_constraint', minecraftConstraint
+    inputs.property 'loader_version', project.loader_version
+    inputs.property 'fabric_version', fabricVersion
+    filesMatching('fabric.mod.json') {
+        expand 'version': project.version,
+                'minecraft_constraint': minecraftConstraint,
+                'loader_version': project.loader_version,
+                'fabric_version': fabricVersion
+    }
+}
+
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(25)
+    }
+    withSourcesJar()
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.release = 25
+}
+
+jar {
+    from('LICENSE_ZombiesAutoSplits')
+}
+
+publishing {
+    publications {
+        create('mavenJava', MavenPublication) {
+            artifactId = project.archives_base_name
+            from components.java
+        }
+    }
+}
+
+tasks.register('printTargetMinecraft') {
+    group = 'help'
+    description = 'Print the Minecraft / Fabric API versions used by this build.'
+    doLast {
+        logger.lifecycle("minecraft=${targetMinecraft}")
+        logger.lifecycle("fabric-api=${fabricVersion}")
+        logger.lifecycle("minecraft_constraint=${minecraftConstraint}")
+        logger.lifecycle("mod_version=${project.version}")
+    }
+}
